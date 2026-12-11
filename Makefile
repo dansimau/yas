@@ -37,7 +37,6 @@ test:
 	GOCMDTESTER_COVERPKG=$(COVERPKG) \
 		time go test \
 			./... \
-			-count 1 \
 			-json \
 			-coverprofile=./coverage/main.cov \
 			-covermode=atomic \

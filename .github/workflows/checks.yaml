@@ -21,8 +21,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v7
         with:
-          cache-dependency-path: go.sum
           go-version-file: go.mod
+          # setup-go saves its cache once per go.sum and never updates it.
+          # The cache below is saved on every run instead, so that builds
+          # and test results are incremental.
+          cache: false
+
+      - name: Find Go cache directories
+        id: go-cache
+        run: |
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      # The coverage files are written by the integration tests. A cached
+      # test run does not write them again, so they are kept with the cache.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go-cache.outputs.mod }}
+            ${{ steps.go-cache.outputs.build }}
+            coverage/*-tests.cov
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Run tests
         run: |
