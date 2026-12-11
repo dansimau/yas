@@ -24,9 +24,6 @@ jobs:
           cache-dependency-path: go.sum
           go-version-file: go.mod
 
-      - name: Lint
-        uses: golangci/golangci-lint-action@v9
-
       - name: Run tests
         run: |
           set -o pipefail
@@ -34,6 +31,10 @@ jobs:
           git config --global user.name "Bob"
           make test
         shell: bash
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: make lint
 
       - name: Annotate
         if: always()

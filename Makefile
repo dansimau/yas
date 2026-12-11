@@ -22,8 +22,14 @@ install: yas workyard
 
 .PHONY: lint
 lint:
+ifeq ($(CI),true)
+	@# In CI, report instead of fixing. The Go problem matcher registered by
+	@# actions/setup-go turns the plain text output into annotations.
+	go tool golangci-lint run --output.text.colors=false
+else
 	go tool golangci-lint fmt
 	go tool golangci-lint run --fix
+endif
 
 .PHONY: test
 test:
