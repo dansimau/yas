@@ -22,8 +22,14 @@ install: yas workyard
 
 .PHONY: lint
 lint:
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0 fmt
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0 run --fix
+ifeq ($(CI),true)
+	@# In CI, report instead of fixing. The Go problem matcher registered by
+	@# actions/setup-go turns the plain text output into annotations.
+	go tool golangci-lint run --output.text.colors=false
+else
+	go tool golangci-lint fmt
+	go tool golangci-lint run --fix
+endif
 
 .PHONY: test
 test:
@@ -31,7 +37,6 @@ test:
 	GOCMDTESTER_COVERPKG=$(COVERPKG) \
 		time go test \
 			./... \
-			-count 1 \
 			-json \
 			-coverprofile=./coverage/main.cov \
 			-covermode=atomic \

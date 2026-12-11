@@ -145,6 +145,7 @@ func ExecOrFail(t *testing.T, workingDir string, lines string) {
 // returns a function to restore the env to it's previous values.
 func WithEnv(vars ...string) func() {
 	prevEnv := os.Environ()
+
 	os.Clearenv()
 
 	for _, v := range vars {
