@@ -88,6 +88,13 @@ yas uses a Directed Acyclic Graph (DAG) from `github.com/heimdalr/dag` to model 
 - When the restack stops on a rebase in a worktree other than the one the user is in, `stopAtRebase` (`pkg/yas/restack_dir.go`) writes a `cd` to that worktree for the shell hook and records the original directory in the state (`return_dir`); `continue`/`abort` `cd` back when done. "Where the user is" is the directory yas was started in (`shellDir`), not the process's working directory, which `yas sync` moves to the primary worktree. The state also records the worktree the restack was started in (`repo_dir`), and `continue`/`abort` operate there wherever they are run from. The shell hook sources the commands even when the binary exits non-zero (also in a shell running with `set -e`)
 - Settings come from flags (`--conflict-resolver`, `--after-resolve` on restack/sync/move/continue), then the saved restack state (for `continue`), then config; defaults are `none`/`stop`
 
+**Rename** (`yas rename <name>`):
+
+- Renames the current branch with `git branch -m` and moves its entry in the state to the new name, re-pointing its children's `Parent`
+- The new name gets the same username prefix as `yas branch` (`prefixedBranchName`)
+- A worktree at the path yas created (`.yas/worktrees/<old>`) is moved with `git worktree move` to `.yas/worktrees/<new>`, and the shell follows via the shell hook when it is inside (same relative directory); failures here are warnings
+- Nothing is renamed on GitHub: a branch with an open PR is refused without `--force` (GitHub closes a PR whose head branch is renamed; with `--force` the PR stays on the old name and the next submit opens a new one), the carried-over upstream is dropped so the next submit pushes the new name, and a note points at `yas submit --stack` when child PRs still have the old name as base
+
 **Sync** (`yas sync`):
 
 - Tracks untracked branches by refreshing remote status
