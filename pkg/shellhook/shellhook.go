@@ -49,11 +49,12 @@ func (h Hook) Script(shell string) string {
 
 	export %[3]s="$%[1]s_shell_exec_file"
 
-	command %[1]s "$@"
-	local %[1]s_exit_code=$?
+	# Sourced after a failure too: the command may ask to change directory
+	# to where the problem is. The "||" keeps a shell running with "set -e"
+	# from exiting before that.
+	local %[1]s_exit_code=0
+	command %[1]s "$@" || %[1]s_exit_code=$?
 
-	# Also after a failure: the command may ask to change directory to where
-	# the problem is.
 	if [ -s "$%[1]s_shell_exec_file" ]; then
 		source "$%[1]s_shell_exec_file" || %[1]s_exit_code=$?
 	fi

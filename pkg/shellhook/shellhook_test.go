@@ -1,9 +1,11 @@
 package shellhook_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,36 +23,60 @@ func TestScript_SourcesCommandsAndKeepsExitCode(t *testing.T) {
 
 	for _, shell := range []string{"bash", "zsh"} {
 		for _, exitCode := range []string{"0", "3"} {
-			t.Run(shell+"/exit"+exitCode, func(t *testing.T) {
-				t.Parallel()
-
-				if _, err := exec.LookPath(shell); err != nil {
-					t.Skip(shell + " not installed")
+			// With "set -e" a failing command ends the shell, but not before
+			// the hook has sourced the commands.
+			for _, prelude := range []string{"", "set -e\n"} {
+				name := shell + "/exit" + exitCode
+				if prelude != "" {
+					name += "/errexit"
 				}
 
-				binDir := t.TempDir()
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 
-				targetDir, err := filepath.EvalSymlinks(t.TempDir())
-				assert.NilError(t, err)
+					if _, err := exec.LookPath(shell); err != nil {
+						t.Skip(shell + " not installed")
+					}
 
-				fake := "#!/bin/sh\necho \"cd '$1'\" >> \"$FAKECMD_SHELL_EXEC\"\nexit $2\n"
-				assert.NilError(t, os.WriteFile(filepath.Join(binDir, "fakecmd"), []byte(fake), 0o755))
+					binDir := t.TempDir()
 
-				script := hook.Script(shell) + "\n" +
-					"fakecmd \"$TARGET_DIR\" " + exitCode + "\n" +
-					"echo \"exit=$? pwd=$(pwd -P) env=${FAKECMD_SHELL_EXEC:-unset}\"\n"
+					targetDir, err := filepath.EvalSymlinks(t.TempDir())
+					assert.NilError(t, err)
 
-				cmd := exec.Command(shell, "-c", script)
+					// The fake command asks for a directory change and for the
+					// resulting directory to be printed.
+					fake := "#!/bin/sh\nprintf \"cd '%s'\\npwd -P\\n\" \"$1\" >> \"$FAKECMD_SHELL_EXEC\"\nexit $2\n"
+					assert.NilError(t, os.WriteFile(filepath.Join(binDir, "fakecmd"), []byte(fake), 0o755))
 
-				cmd.Env = append(os.Environ(),
-					"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-					"TARGET_DIR="+targetDir,
-				)
+					script := prelude + hook.Script(shell) + "\n" +
+						"fakecmd \"$TARGET_DIR\" " + exitCode + "\n" +
+						"echo \"exit=$? env=${FAKECMD_SHELL_EXEC:-unset}\"\n"
 
-				out, err := cmd.CombinedOutput()
-				assert.NilError(t, err, string(out))
-				assert.Equal(t, strings.TrimSpace(string(out)), "exit="+exitCode+" pwd="+targetDir+" env=unset")
-			})
+					cmd := exec.Command(shell, "-c", script)
+
+					cmd.Env = append(os.Environ(),
+						"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+						"TARGET_DIR="+targetDir,
+					)
+
+					out, err := cmd.CombinedOutput()
+
+					if prelude != "" && exitCode != "0" {
+						// The shell ends at the failing call, after the hook
+						// has sourced the commands.
+						var exitErr *exec.ExitError
+
+						assert.Assert(t, errors.As(err, &exitErr), string(out))
+						assert.Equal(t, strconv.Itoa(exitErr.ExitCode()), exitCode)
+						assert.Equal(t, strings.TrimSpace(string(out)), targetDir)
+
+						return
+					}
+
+					assert.NilError(t, err, string(out))
+					assert.Equal(t, strings.TrimSpace(string(out)), targetDir+"\nexit="+exitCode+" env=unset")
+				})
+			}
 		}
 	}
 }

@@ -9,6 +9,13 @@ import (
 	"github.com/dansimau/yas/pkg/gitexec"
 )
 
+// shellDir is the directory the user's shell is in: the working directory yas
+// was started in. The process itself may move elsewhere (`yas sync` changes to
+// the primary worktree), which does not move the shell.
+//
+//nolint:gochecknoglobals
+var shellDir, _ = os.Getwd()
+
 // restackRepoDir returns the worktree this restack works in, for
 // RestackState.RepoDir.
 func (yas *YAS) restackRepoDir() string {
@@ -44,17 +51,15 @@ func (yas *YAS) useRestackRepoDir(state *RestackState) {
 // dir (through the shell hook) and the directory it came from is recorded in
 // state, so that `yas continue` and `yas abort` can move it back.
 func (yas *YAS) stopAtRebase(state *RestackState, dir string, cause error) error {
-	if cwdIsInWorktree(dir) {
+	if shellIsInWorktree(dir) {
 		return cause
 	}
 
-	if state.ReturnDir == "" {
-		if cwd, err := os.Getwd(); err == nil {
-			state.ReturnDir = cwd
+	if state.ReturnDir == "" && shellDir != "" {
+		state.ReturnDir = shellDir
 
-			if err := yas.saveRestackState(state); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to save restack state: %v\n", err)
-			}
+		if err := yas.saveRestackState(state); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to save restack state: %v\n", err)
 		}
 	}
 
@@ -83,10 +88,8 @@ func returnFromRebase(state *RestackState) {
 		return
 	}
 
-	if cwd, err := os.Getwd(); err == nil {
-		if same, err := fsutil.IsSameRealPath(cwd, dir); err == nil && same {
-			return
-		}
+	if same, err := fsutil.IsSameRealPath(shellDir, dir); err == nil && same {
+		return
 	}
 
 	if err := changeShellDir(dir, "Returned to "+dir); err != nil {
@@ -94,15 +97,18 @@ func returnFromRebase(state *RestackState) {
 	}
 }
 
-// cwdIsInWorktree reports whether the working directory is inside the
+// shellIsInWorktree reports whether the shell's directory is inside the
 // worktree whose root is dir (and not inside another worktree nested in it).
-func cwdIsInWorktree(dir string) bool {
-	cwd, err := os.Getwd()
-	if err != nil {
+func shellIsInWorktree(dir string) bool {
+	if shellDir == "" {
 		return false
 	}
 
-	topLevel, err := gitexec.WithRepo(cwd).TopLevel()
+	if _, err := os.Stat(shellDir); err != nil {
+		return false
+	}
+
+	topLevel, err := gitexec.WithRepo(shellDir).TopLevel()
 	if err != nil {
 		return false
 	}
