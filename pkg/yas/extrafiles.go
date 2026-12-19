@@ -24,6 +24,12 @@ var extraFilesReservedDirs = []string{".git", ".yas"}
 // it recursively. Files that already exist in the worktree (e.g. because they
 // are tracked) are left alone, and patterns that match nothing are skipped.
 //
+// Symlinks are recreated rather than followed, and neither side may escape
+// through one: a match reached through a symlinked directory that leads out of
+// the repository (or into a reserved directory) is refused, as is writing
+// through anything in the worktree that is not a real directory. Directories
+// created in the worktree get the permissions of their source.
+//
 // It returns the relative paths of the files it copied. Problems are
 // collected rather than stopping the copy, so one bad pattern or unreadable
 // file does not prevent the others from being copied.
@@ -33,17 +39,22 @@ func copyExtraFiles(srcRoot, dstRoot string, patterns []string) ([]string, error
 		errs   []error
 	)
 
+	realSrcRoot, err := filepath.EvalSymlinks(srcRoot)
+	if err != nil {
+		return nil, err
+	}
+
 	seen := map[string]bool{}
 
 	for _, pattern := range patterns {
 		clean := filepath.Clean(filepath.FromSlash(pattern))
-		if !filepath.IsLocal(clean) {
+		if clean == "." || !filepath.IsLocal(clean) {
 			errs = append(errs, fmt.Errorf("%q: must be a path inside the repository", pattern))
 
 			continue
 		}
 
-		matches, err := filepath.Glob(filepath.Join(srcRoot, clean))
+		matches, err := filepath.Glob(filepath.Join(globEscape(srcRoot), clean))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%q: %w", pattern, err))
 
@@ -51,6 +62,12 @@ func copyExtraFiles(srcRoot, dstRoot string, patterns []string) ([]string, error
 		}
 
 		for _, match := range matches {
+			if err := checkExtraFileSource(realSrcRoot, match); err != nil {
+				errs = append(errs, fmt.Errorf("%q: %w", pattern, err))
+
+				continue
+			}
+
 			err := filepath.WalkDir(match, func(src string, entry fs.DirEntry, err error) error {
 				if err != nil {
 					return err
@@ -75,7 +92,7 @@ func copyExtraFiles(srcRoot, dstRoot string, patterns []string) ([]string, error
 
 				seen[rel] = true
 
-				didCopy, err := copyExtraFile(src, filepath.Join(dstRoot, rel), entry)
+				didCopy, err := copyExtraFile(srcRoot, dstRoot, rel, entry)
 				if err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", rel, err))
 				} else if didCopy {
@@ -106,16 +123,82 @@ func isExtraFilesReserved(rel string) bool {
 	return false
 }
 
-// copyExtraFile copies a single regular file or symlink, creating parent
-// directories as needed. It reports false without an error when the
-// destination already exists or the source is neither a regular file nor a
-// symlink.
-func copyExtraFile(src, dst string, entry fs.DirEntry) (bool, error) {
-	if _, err := os.Lstat(dst); err == nil {
-		return false, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+// globEscape escapes the glob metacharacters in a path so that filepath.Glob
+// treats it literally.
+func globEscape(path string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(path)
+}
+
+// checkExtraFileSource verifies that a glob match really lives in the
+// repository: following the symlinks in its parent directories must lead
+// neither outside the repository nor into a reserved directory. The match
+// itself may be a symlink (it is recreated, not followed).
+func checkExtraFileSource(realSrcRoot, match string) error {
+	realParent, err := filepath.EvalSymlinks(filepath.Dir(match))
+	if err != nil {
+		return err
 	}
+
+	rel, err := filepath.Rel(realSrcRoot, realParent)
+	if err != nil {
+		return err
+	}
+
+	if !filepath.IsLocal(rel) {
+		return fmt.Errorf("%s is outside the repository (through a symlink)", match)
+	}
+
+	if isExtraFilesReserved(rel) {
+		return fmt.Errorf("%s is inside %s (through a symlink)", match, rel)
+	}
+
+	return nil
+}
+
+// ensureExtraFileDir makes sure the directory relDir exists in the worktree,
+// creating missing levels with the permissions of the corresponding source
+// directory (plus owner access, so files can be created in it). It fails if
+// an existing level is not a real directory, e.g. a symlink checked out by the
+// branch, so that nothing is written outside the worktree.
+func ensureExtraFileDir(srcRoot, dstRoot, relDir string) error {
+	if relDir == "." {
+		return nil
+	}
+
+	if err := ensureExtraFileDir(srcRoot, dstRoot, filepath.Dir(relDir)); err != nil {
+		return err
+	}
+
+	dst := filepath.Join(dstRoot, relDir)
+
+	info, err := os.Lstat(dst)
+	if err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory in the worktree", relDir)
+		}
+
+		return nil
+	}
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	srcInfo, err := os.Stat(filepath.Join(srcRoot, relDir))
+	if err != nil {
+		return err
+	}
+
+	return os.Mkdir(dst, srcInfo.Mode().Perm()|0o700)
+}
+
+// copyExtraFile copies a single regular file or symlink (rel, relative to both
+// roots), creating parent directories as needed. It reports false without an
+// error when the destination already exists or the source is neither a
+// regular file nor a symlink.
+func copyExtraFile(srcRoot, dstRoot, rel string, entry fs.DirEntry) (bool, error) {
+	src := filepath.Join(srcRoot, rel)
+	dst := filepath.Join(dstRoot, rel)
 
 	info, err := entry.Info()
 	if err != nil {
@@ -127,7 +210,13 @@ func copyExtraFile(src, dst string, entry fs.DirEntry) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := ensureExtraFileDir(srcRoot, dstRoot, filepath.Dir(rel)); err != nil {
+		return false, err
+	}
+
+	if _, err := os.Lstat(dst); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 
