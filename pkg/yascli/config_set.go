@@ -10,6 +10,7 @@ import (
 type configSetCmd struct {
 	TrunkBranch             *string `description:"The name of your trunk branch, e.g. main, develop"                                                         long:"trunk-branch"          required:"false"`
 	TrunkBranchAliases      *string `description:"Comma-separated branch names to treat as aliases for the trunk branch, e.g. master,trunk (empty to clear)" long:"trunk-branch-aliases"  required:"false"`
+	ExtraFiles              *string `description:"Comma-separated paths (globs allowed) copied from the main worktree into new worktrees, e.g. .env (empty to clear)" long:"extra-files" required:"false"`
 	EnableAutoPrefixBranch  bool    `description:"Enable automatic branch name prefixing with username"                                                      long:"auto-prefix-branch"    required:"false"`
 	DisableAutoPrefixBranch bool    `description:"Disable automatic branch name prefixing with username"                                                     long:"no-auto-prefix-branch" required:"false"`
 	EnableWorktreeBranch    bool    `description:"Enable worktrees by default for new branches"                                                              long:"worktree-branch"       required:"false"`
@@ -39,6 +40,11 @@ func (c *configSetCmd) Execute(args []string) error {
 
 	if c.TrunkBranchAliases != nil {
 		cfg.TrunkBranchAliases = parseTrunkBranchAliases(*c.TrunkBranchAliases)
+		changed = true
+	}
+
+	if c.ExtraFiles != nil {
+		cfg.ExtraFiles = parseCommaSeparated(*c.ExtraFiles)
 		changed = true
 	}
 
@@ -109,10 +115,15 @@ func (c *configSetCmd) Execute(args []string) error {
 	return nil
 }
 
-// parseTrunkBranchAliases splits a comma-separated list of branch names,
-// trimming whitespace and dropping empty entries. An empty input yields nil,
-// which clears the aliases.
+// parseTrunkBranchAliases splits a comma-separated list of branch names. An
+// empty input yields nil, which clears the aliases.
 func parseTrunkBranchAliases(value string) []string {
+	return parseCommaSeparated(value)
+}
+
+// parseCommaSeparated splits a comma-separated list, trimming whitespace and
+// dropping empty entries. An empty input yields nil.
+func parseCommaSeparated(value string) []string {
 	var aliases []string
 
 	for _, alias := range strings.Split(value, ",") {

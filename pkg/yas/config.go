@@ -38,6 +38,12 @@ type Config struct {
 	// aliasing "master" to "main").
 	TrunkBranchAliases []string `yaml:"trunkBranchAliases,omitempty"`
 
+	// ExtraFiles is a list of paths (relative to the repository root, glob
+	// patterns allowed) that are copied from the primary worktree into each
+	// worktree yas creates. This is for files git does not check out, such as
+	// a gitignored ".env".
+	ExtraFiles []string `yaml:"extraFiles,omitempty"`
+
 	// ConflictResolver names the tool used to automatically resolve rebase
 	// conflicts ("none" or a registered resolver such as "claude").
 	ConflictResolver string `yaml:"conflictResolver"`

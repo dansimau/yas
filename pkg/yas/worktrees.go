@@ -2,8 +2,10 @@ package yas
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 const worktreePath = ".yas/worktrees"
@@ -85,6 +87,17 @@ func (yas *YAS) EnsureLinkedWorktreeForBranch(branchName string) error {
 	fullWorktreePath := path.Join(primaryWorktreePath, worktreePath, branchName)
 	if err := yas.git.WorktreeAddExisting(fullWorktreePath, branchName); err != nil {
 		return fmt.Errorf("failed to create worktree: %w", err)
+	}
+
+	// Copy the configured extra files (e.g. a gitignored .env). The worktree
+	// is usable without them, so problems are reported but not fatal.
+	copied, err := copyExtraFiles(primaryWorktreePath, fullWorktreePath, yas.cfg.ExtraFiles)
+	if len(copied) > 0 {
+		fmt.Fprintf(os.Stderr, "Copied extra files into worktree: %s\n", strings.Join(copied, ", "))
+	}
+
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: failed to copy some extra files into worktree:\n%v\n", err)
 	}
 
 	return nil
