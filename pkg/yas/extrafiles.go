@@ -152,7 +152,7 @@ func copyExtraFile(src, dst string, entry fs.DirEntry) (bool, error) {
 	}
 
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
 
 		return false, err
 	}

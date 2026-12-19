@@ -8,15 +8,15 @@ import (
 )
 
 type configSetCmd struct {
-	TrunkBranch             *string `description:"The name of your trunk branch, e.g. main, develop"                                                         long:"trunk-branch"          required:"false"`
-	TrunkBranchAliases      *string `description:"Comma-separated branch names to treat as aliases for the trunk branch, e.g. master,trunk (empty to clear)" long:"trunk-branch-aliases"  required:"false"`
-	ExtraFiles              *string `description:"Comma-separated paths (globs allowed) copied from the main worktree into new worktrees, e.g. .env (empty to clear)" long:"extra-files" required:"false"`
-	EnableAutoPrefixBranch  bool    `description:"Enable automatic branch name prefixing with username"                                                      long:"auto-prefix-branch"    required:"false"`
-	DisableAutoPrefixBranch bool    `description:"Disable automatic branch name prefixing with username"                                                     long:"no-auto-prefix-branch" required:"false"`
-	EnableWorktreeBranch    bool    `description:"Enable worktrees by default for new branches"                                                              long:"worktree-branch"       required:"false"`
-	DisableWorktreeBranch   bool    `description:"Disable worktrees by default for new branches"                                                             long:"no-worktree-branch"    required:"false"`
-	ConflictResolver        *string `description:"Tool used to automatically resolve rebase conflicts (none, claude)"                                        long:"conflict-resolver"     required:"false"`
-	AfterResolve            *string `description:"What to do after the conflict resolver runs (stop, continue, force)"                                       long:"after-resolve"         required:"false"`
+	TrunkBranch             *string `description:"The name of your trunk branch, e.g. main, develop"                                                                  long:"trunk-branch"          required:"false"`
+	TrunkBranchAliases      *string `description:"Comma-separated branch names to treat as aliases for the trunk branch, e.g. master,trunk (empty to clear)"          long:"trunk-branch-aliases"  required:"false"`
+	ExtraFiles              *string `description:"Comma-separated paths (globs allowed) copied from the main worktree into new worktrees, e.g. .env (empty to clear)" long:"extra-files"           required:"false"`
+	EnableAutoPrefixBranch  bool    `description:"Enable automatic branch name prefixing with username"                                                               long:"auto-prefix-branch"    required:"false"`
+	DisableAutoPrefixBranch bool    `description:"Disable automatic branch name prefixing with username"                                                              long:"no-auto-prefix-branch" required:"false"`
+	EnableWorktreeBranch    bool    `description:"Enable worktrees by default for new branches"                                                                       long:"worktree-branch"       required:"false"`
+	DisableWorktreeBranch   bool    `description:"Disable worktrees by default for new branches"                                                                      long:"no-worktree-branch"    required:"false"`
+	ConflictResolver        *string `description:"Tool used to automatically resolve rebase conflicts (none, claude)"                                                 long:"conflict-resolver"     required:"false"`
+	AfterResolve            *string `description:"What to do after the conflict resolver runs (stop, continue, force)"                                                long:"after-resolve"         required:"false"`
 }
 
 func (c *configSetCmd) Execute(args []string) error {
