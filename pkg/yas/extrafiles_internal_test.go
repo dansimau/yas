@@ -115,3 +115,45 @@ func TestCopyExtraFiles_RejectsRepositoryRoot(t *testing.T) {
 	assert.ErrorContains(t, err, "must be a path inside the repository")
 	assert.Equal(t, len(copied), 0)
 }
+
+func TestCopyExtraFiles_CopiesEmptyDirectories(t *testing.T) {
+	t.Parallel()
+
+	src, dst := t.TempDir(), t.TempDir()
+	assert.NilError(t, os.MkdirAll(filepath.Join(src, "runtime", "cache"), 0o755))
+	assert.NilError(t, os.Chmod(filepath.Join(src, "runtime", "cache"), 0o700))
+	assert.NilError(t, os.MkdirAll(filepath.Join(src, "empty"), 0o755))
+
+	copied, err := copyExtraFiles(src, dst, []string{"runtime", "empty"})
+	assert.NilError(t, err)
+	assert.Equal(t, len(copied), 0)
+
+	info, err := os.Stat(filepath.Join(dst, "runtime", "cache"))
+	assert.NilError(t, err)
+	assert.Assert(t, info.IsDir())
+	assert.Equal(t, info.Mode().Perm(), os.FileMode(0o700))
+
+	info, err = os.Stat(filepath.Join(dst, "empty"))
+	assert.NilError(t, err)
+	assert.Assert(t, info.IsDir())
+}
+
+func TestCopyExtraFiles_ContinuesAfterUnreadableDirectory(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can read any directory")
+	}
+
+	src, dst := t.TempDir(), t.TempDir()
+	private := filepath.Join(src, "config", "a-private")
+	writeTestFile(t, filepath.Join(private, "hidden"), "x")
+	writeTestFile(t, filepath.Join(src, "config", "z.env"), "x")
+	assert.NilError(t, os.Chmod(private, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(private, 0o755) })
+
+	copied, err := copyExtraFiles(src, dst, []string{"config"})
+	assert.ErrorContains(t, err, "a-private")
+	assert.DeepEqual(t, copied, []string{filepath.Join("config", "z.env")})
+	assertNotExists(t, filepath.Join(dst, "config", "a-private", "hidden"))
+}

@@ -21,7 +21,7 @@ var extraFilesReservedDirs = []string{".git", ".yas"}
 //
 // Patterns are paths relative to the root of the repository and may contain
 // glob characters (see filepath.Match). A pattern matching a directory copies
-// it recursively. Files that already exist in the worktree (e.g. because they
+// it recursively, empty directories included. Files that already exist in the worktree (e.g. because they
 // are tracked) are left alone, and patterns that match nothing are skipped.
 //
 // Symlinks are recreated rather than followed, and neither side may escape
@@ -70,7 +70,15 @@ func copyExtraFiles(srcRoot, dstRoot string, patterns []string) ([]string, error
 
 			err := filepath.WalkDir(match, func(src string, entry fs.DirEntry, err error) error {
 				if err != nil {
-					return err
+					// Report what could not be read and carry on with its
+					// siblings.
+					errs = append(errs, err)
+
+					if entry != nil && entry.IsDir() {
+						return filepath.SkipDir
+					}
+
+					return nil
 				}
 
 				rel, err := filepath.Rel(srcRoot, src)
@@ -86,7 +94,19 @@ func copyExtraFiles(srcRoot, dstRoot string, patterns []string) ([]string, error
 					return nil
 				}
 
-				if entry.IsDir() || seen[rel] {
+				if entry.IsDir() {
+					// Create directories as they are met, so that empty ones
+					// are copied too.
+					if err := ensureExtraFileDir(srcRoot, dstRoot, rel); err != nil {
+						errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+
+						return filepath.SkipDir
+					}
+
+					return nil
+				}
+
+				if seen[rel] {
 					return nil
 				}
 
