@@ -72,6 +72,11 @@ yas uses a Directed Acyclic Graph (DAG) from `github.com/heimdalr/dag` to model 
 - Automatically determines parent branch from fork point
 - Stores parent relationship in `.yasstate`
 
+**Worktrees** (`yas branch --worktree` or `worktreeBranch: true`):
+
+- `EnsureLinkedWorktreeForBranch` (pkg/yas/worktrees.go) creates the worktree under `.yas/worktrees/<branch>` of the primary worktree
+- It then copies the config's `extraFiles` (paths/globs relative to the repo root, e.g. a gitignored `.env`) from the primary worktree (`copyExtraFiles` in pkg/yas/extrafiles.go): directories recursively, never overwriting existing files, never `.git`/`.yas`; failures are warnings, not errors
+
 **Submit** (`yas submit`):
 
 - Pushes current branch to remote

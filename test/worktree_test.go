@@ -812,3 +812,81 @@ func TestWorktree_CreateBranchFromTrunkInsideWorktree(t *testing.T) {
 	assert.Assert(t, cmp.Contains(string(content), "cd "))
 	assert.Assert(t, cmp.Contains(string(content), ".yas/worktrees/feature-b"))
 }
+
+func TestWorktree_CopiesExtraFiles(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+
+	testutil.ExecOrFail(t, tempDir, `
+		git init --initial-branch=main
+		printf '.env\n*.local\nsecrets/\n' > .gitignore
+		echo tracked-committed > tracked
+		git add .gitignore tracked
+		git commit -m "main-0"
+
+		echo SECRET=1 > .env
+		chmod 600 .env
+		echo a > a.local
+		mkdir -p secrets/nested
+		echo key > secrets/nested/key
+		ln -s nested/key secrets/link
+		echo tracked-modified > tracked
+	`)
+
+	cli := gocmdtester.FromPath(t, "../cmd/yas/main.go",
+		gocmdtester.WithWorkingDir(tempDir),
+		gocmdtester.WithEnv("YAS_SHELL_EXEC", filepath.Join(t.TempDir(), "shell-exec")),
+	)
+
+	assert.NilError(t, cli.Run("config", "set", "--trunk-branch=main",
+		"--extra-files=.env, *.local,secrets,tracked,missing,../outside,.yas").Err())
+
+	// The setting is stored as a list in the config file
+	configBytes, err := os.ReadFile(filepath.Join(tempDir, ".yas", "yas.yaml"))
+	assert.NilError(t, err)
+	assert.Assert(t, cmp.Contains(string(configBytes), "extraFiles:\n- .env\n"))
+
+	result := cli.Run("branch", "feature-a", "--worktree")
+	assert.NilError(t, result.Err())
+	assert.Assert(t, result.StderrContains("Copied extra files into worktree"), result.Stderr())
+	assert.Assert(t, result.StderrContains(`"../outside": must be a path inside the repository`), result.Stderr())
+
+	worktreePath := filepath.Join(tempDir, ".yas", "worktrees", "feature-a")
+
+	content, err := os.ReadFile(filepath.Join(worktreePath, ".env"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(content), "SECRET=1\n")
+
+	info, err := os.Stat(filepath.Join(worktreePath, ".env"))
+	assert.NilError(t, err)
+	assert.Equal(t, info.Mode().Perm(), os.FileMode(0o600))
+
+	content, err = os.ReadFile(filepath.Join(worktreePath, "a.local"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(content), "a\n")
+
+	content, err = os.ReadFile(filepath.Join(worktreePath, "secrets", "nested", "key"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(content), "key\n")
+
+	target, err := os.Readlink(filepath.Join(worktreePath, "secrets", "link"))
+	assert.NilError(t, err)
+	assert.Equal(t, target, "nested/key")
+
+	// Files git checked out are not overwritten
+	content, err = os.ReadFile(filepath.Join(worktreePath, "tracked"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(content), "tracked-committed\n")
+
+	// yas's own directory is never copied
+	_, err = os.Lstat(filepath.Join(worktreePath, ".yas"))
+	assert.Assert(t, os.IsNotExist(err))
+
+	// Clearing the setting removes it from the config
+	assert.NilError(t, cli.Run("config", "set", "--extra-files=").Err())
+
+	configBytes, err = os.ReadFile(filepath.Join(tempDir, ".yas", "yas.yaml"))
+	assert.NilError(t, err)
+	assert.Assert(t, !strings.Contains(string(configBytes), "extraFiles"))
+}
